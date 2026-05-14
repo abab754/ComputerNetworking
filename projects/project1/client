@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+import socket
+import argparse
+import json
+import random
+import ssl
+
+## Creating the parser to parse the command line args
+parser = argparse.ArgumentParser()
+parser.add_argument('-p', default=None)
+parser.add_argument('-s', action='store_true')
+parser.add_argument("hostname")
+parser.add_argument("username")
+args = parser.parse_args()
+
+## My filter function: filters the word list to contain only valid 
+## solutions based on the previous guesses and their marks.
+def my_filter(history):
+    new_list = []
+    for word in word_list:
+        keep = True
+        for guess in history:
+            guessed_word = guess["word"]
+            marks = guess["marks"]
+            confirmed = {}     
+            has_zero = set()   
+            
+            ## for each char in the guessed_word, i check to see if it got 0 as its mark
+            for i in range(5):
+                L = guessed_word[i]
+                if marks[i] == 0:
+                    has_zero.add(L)
+                else:
+                    confirmed[L] = confirmed.get(L, 0) + 1
+            ## This handles the case where theres more than 1 of the same char in the word
+            for L, c in confirmed.items():
+                actual = word.count(L)
+                if L in has_zero:
+                    if actual != c:    # exact
+                        keep = False
+                else:
+                    if actual < c:     # at least
+                        keep = False
+
+            for L in has_zero:
+                if L not in confirmed:
+                    if L in word:
+                        keep = False
+            ## Checks the cases where marks == 1 or 2
+            for i in range(5):
+                if marks[i] == 1 and (guessed_word[i] not in word or word[i] == guessed_word[i]):
+                    keep = False
+                elif marks[i] == 2 and guessed_word[i] != word[i]:
+                    keep = False
+        if keep:
+            new_list.append(word)
+    return new_list
+
+HOST = args.hostname
+PORT = 27993
+
+
+## Creates an ICPv4 and TCP socket
+try: 
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM) 
+except socket.error as err: 
+    pass
+
+## If the arg -s is provided, switch port to 27994 and encrypt the socket
+if args.s:
+    PORT = 27994
+    context = ssl.create_default_context()
+    secure_socket = context.wrap_socket(s, server_hostname=HOST)
+    s = secure_socket
+
+## Connects to the host
+s.connect((HOST, PORT)) 
+
+## word list
+with open('words.txt') as f:
+    word_list = f.read().splitlines()
+
+## send the hello message to the server
+payload = {"type": "hello", "northeastern_username": args.username}
+message = json.dumps(payload) + '\n'
+s.sendall(message.encode('utf-8'))
+
+## Receive the first Start message
+delimiter = b'\n'
+buffer = b""
+while delimiter not in buffer:
+    chunk = s.recv(4096)
+    if not chunk:
+       break
+    buffer += chunk
+
+# Splits the buffer into the part before the delimiter and the rest
+line, sep, remainder = buffer.partition(delimiter)
+message = json.loads(line)
+
+## store the id prop
+id = message['id']
+
+## Loop to keep retrying and guessing
+while message['type'] != 'bye':
+    guess_payload = {"type": "guess", "id": id, "word": random.choice(word_list)}
+    guess_message = json.dumps(guess_payload) + '\n'
+    s.sendall(guess_message.encode('utf-8'))
+    
+
+    buffer = remainder
+    while delimiter not in buffer:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        buffer += chunk
+
+    line, sep, remainder = buffer.partition(delimiter)
+    message = json.loads(line)
+    if message['type'] == 'bye':
+        break
+    history = message['guesses']
+    word_list = my_filter(history)
+
+print(message['flag'])
+

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/
+C_Sockets.pptx
+History.pptx
+http_test.pcapng
+hw1.1_signals_completed.png
+hw1.1_signals.png
+Intro.pptx
+projects/project1/secret_flags
